@@ -1,478 +1,486 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as fabricModule from "fabric";
+import Header from "./components/Header";
+import Footer from "./components/Footer";
+import LeftSidebar from "./components/LeftSidebar";
+import Settings from "./components/Settings";
+import { useCanvasHistory } from "./hooks/useCanvasHistory";
+import { applySnappingHelpers } from "./helpers/snapping";
 
-const fabric = fabricModule.fabric || fabricModule.default || fabricModule;
+const fabric = fabricModule;
 
 export default function App() {
   const canvasRef = useRef(null);
   const fabricCanvasRef = useRef(null);
   const imageRef = useRef(null);
-  const cropRectRef = useRef(null);
-  const originalImageDataRef = useRef(null);
+  const frameRef = useRef(null);
+  const snappingCleanupRef = useRef(null);
+  const filterSyncGuardRef = useRef(false);
+  const rotationSyncGuardRef = useRef(false);
 
+  const [canvasWidth, setCanvasWidth] = useState(900);
+  const [canvasHeight, setCanvasHeight] = useState(500);
   const [hasImage, setHasImage] = useState(false);
-  const [isCropping, setIsCropping] = useState(false);
+  const [isFrameActive, setIsFrameActive] = useState(false);
+  const [selectionInfo, setSelectionInfo] = useState(null);
 
   const [brightness, setBrightness] = useState(0);
   const [contrast, setContrast] = useState(0);
   const [blur, setBlur] = useState(0);
-  const [stylize, setStylize] = useState(false);
   const [rotation, setRotation] = useState(0);
 
-  const [historyState, setHistoryState] = useState({
-    stack: [],
-    index: -1,
-  });
+  const { record, reset, undo, redo, canUndo, canRedo } = useCanvasHistory();
 
-  // Initialize canvas
+  const syncControlsFromImage = useCallback((image) => {
+    if (!image) return;
+
+    filterSyncGuardRef.current = true;
+    rotationSyncGuardRef.current = true;
+
+    let nextBrightness = 0;
+    let nextContrast = 0;
+    let nextBlur = 0;
+
+    (image.filters || []).forEach((filter) => {
+      const type = (filter.type || "").toLowerCase();
+      if (type === "brightness") nextBrightness = filter.brightness || 0;
+      if (type === "contrast") nextContrast = filter.contrast || 0;
+      if (type === "blur") nextBlur = filter.blur || 0;
+    });
+
+    setBrightness(nextBrightness);
+    setContrast(nextContrast);
+    setBlur(nextBlur);
+    setRotation(image.angle || 0);
+
+    requestAnimationFrame(() => {
+      filterSyncGuardRef.current = false;
+      rotationSyncGuardRef.current = false;
+    });
+  }, []);
+
+  const updateSelectionInfo = useCallback((target) => {
+    if (!target) {
+      setSelectionInfo(null);
+      return;
+    }
+
+    const label = target.name === "crop-frame" ? "Frame" : target.type;
+    const width = Math.round(target.getScaledWidth?.() ?? target.width ?? 0);
+    const height = Math.round(target.getScaledHeight?.() ?? target.height ?? 0);
+    const angle = Math.round(target.angle || 0);
+
+    setSelectionInfo({ type: label, width, height, angle });
+  }, []);
+
+  const syncCanvasState = useCallback((canvas) => {
+    if (!canvas) return;
+    const objects = canvas.getObjects();
+    const image = objects.find((obj) => obj.type === "image") || null;
+    const frame = objects.find((obj) => obj.name === "crop-frame") || null;
+
+    imageRef.current = image;
+    frameRef.current = frame;
+
+    setHasImage(Boolean(image));
+    setIsFrameActive(Boolean(frame));
+
+    if (image) {
+      syncControlsFromImage(image);
+    } else {
+      filterSyncGuardRef.current = true;
+      rotationSyncGuardRef.current = true;
+      setBrightness(0);
+      setContrast(0);
+      setBlur(0);
+      setRotation(0);
+      requestAnimationFrame(() => {
+        filterSyncGuardRef.current = false;
+        rotationSyncGuardRef.current = false;
+      });
+    }
+  }, [syncControlsFromImage]);
+
   useEffect(() => {
-    if (!canvasRef.current) return;
+    const canvasElement = canvasRef.current;
+    if (!canvasElement) return;
 
-    const fabricCanvas = new fabric.Canvas(canvasRef.current, {
+    const fabricCanvas = new fabric.Canvas(canvasElement, {
       preserveObjectStacking: true,
-      selection: false,
-      backgroundColor: "#020617",
+      backgroundColor: "#0f172a",
+      selection: true,
     });
 
     fabricCanvasRef.current = fabricCanvas;
-    fabricCanvas.setWidth(900);
-    fabricCanvas.setHeight(500);
+    fabricCanvas.setWidth(canvasWidth);
+    fabricCanvas.setHeight(canvasHeight);
+
+    snappingCleanupRef.current = applySnappingHelpers(fabricCanvas, {
+      threshold: 12,
+    });
+
+    const handleSelectionCreated = (event) => {
+      updateSelectionInfo(event?.selected?.[0] ?? event?.target ?? null);
+    };
+    const handleSelectionUpdated = (event) => {
+      updateSelectionInfo(event?.selected?.[0] ?? event?.target ?? null);
+    };
+    const handleSelectionCleared = () => {
+      updateSelectionInfo(null);
+    };
+    const handleSelectionModified = (event) => {
+      updateSelectionInfo(event?.target ?? null);
+      if (event?.target?.type === "image") {
+        syncControlsFromImage(event.target);
+        record(fabricCanvas);
+      }
+      if (event?.target?.name === "crop-frame") {
+        frameRef.current = event.target;
+        setIsFrameActive(true);
+      }
+    };
+    const handleSelectionScaling = (event) => {
+      updateSelectionInfo(event?.target ?? null);
+      if (event?.target?.name === "crop-frame") {
+        frameRef.current = event.target;
+        setIsFrameActive(true);
+      }
+    };
+    const handleObjectRotating = (event) => {
+      const target = event?.target;
+      if (target?.type === "image") {
+        rotationSyncGuardRef.current = true;
+        setRotation(target.angle || 0);
+        requestAnimationFrame(() => {
+          rotationSyncGuardRef.current = false;
+        });
+      }
+    };
+    const handleObjectModified = (event) => {
+      if (event?.target?.type === "image") {
+        record(fabricCanvas);
+      }
+    };
+
+    fabricCanvas.on("selection:created", handleSelectionCreated);
+    fabricCanvas.on("selection:updated", handleSelectionUpdated);
+    fabricCanvas.on("selection:cleared", handleSelectionCleared);
+    fabricCanvas.on("selection:modified", handleSelectionModified);
+    fabricCanvas.on("selection:scaling", handleSelectionScaling);
+    fabricCanvas.on("object:rotating", handleObjectRotating);
+    fabricCanvas.on("object:modified", handleObjectModified);
 
     return () => {
+      fabricCanvas.off("selection:created", handleSelectionCreated);
+      fabricCanvas.off("selection:updated", handleSelectionUpdated);
+      fabricCanvas.off("selection:cleared", handleSelectionCleared);
+      fabricCanvas.off("selection:modified", handleSelectionModified);
+      fabricCanvas.off("selection:scaling", handleSelectionScaling);
+      fabricCanvas.off("object:rotating", handleObjectRotating);
+      fabricCanvas.off("object:modified", handleObjectModified);
+      snappingCleanupRef.current?.();
       fabricCanvas.dispose();
     };
-  }, []);
+  }, [record, syncControlsFromImage, updateSelectionInfo]);
 
-  // Save to history
-  const saveHistory = () => {
+  useEffect(() => {
     const canvas = fabricCanvasRef.current;
-    if (!canvas || !imageRef.current) return;
+    if (!canvas) return;
+    canvas.setWidth(canvasWidth);
+    canvas.setHeight(canvasHeight);
+    canvas.renderAll();
+  }, [canvasHeight, canvasWidth]);
 
-    const json = canvas.toJSON(["cropX", "cropY", "width", "height"]);
-
-    setHistoryState((prev) => {
-      const trimmed = prev.stack.slice(0, prev.index + 1);
-      const newStack = [...trimmed, json];
-      return {
-        stack: newStack,
-        index: newStack.length - 1,
-      };
-    });
-  };
-
-  // Sync UI state from canvas
-  const syncStateFromCanvas = () => {
-    const img = imageRef.current;
-    if (!img) return;
-
-    let b = 0,
-      c = 0,
-      bl = 0,
-      styl = false;
-
-    (img.filters || []).forEach((f) => {
-      const type = (f.type || "").toLowerCase();
-      if (type === "brightness") b = f.brightness || 0;
-      if (type === "contrast") c = f.contrast || 0;
-      if (type === "blur") bl = f.blur || 0;
-      if (type === "sepia") styl = true;
-    });
-
-    setBrightness(b);
-    setContrast(c);
-    setBlur(bl);
-    setStylize(styl);
-    setRotation(img.angle || 0);
-  };
-
-  // Undo/Redo
-  const handleUndo = () => {
+  useEffect(() => {
+    if (filterSyncGuardRef.current) return;
     const canvas = fabricCanvasRef.current;
-    if (!canvas || historyState.index <= 0) return;
+    const image = imageRef.current;
+    if (!canvas || !image) return;
 
-    const newIndex = historyState.index - 1;
-    const snapshot = historyState.stack[newIndex];
+    const filters = [];
+    if (brightness !== 0) {
+      filters.push(new fabric.Image.filters.Brightness({ brightness }));
+    }
+    if (contrast !== 0) {
+      filters.push(new fabric.Image.filters.Contrast({ contrast }));
+    }
+    if (blur !== 0) {
+      filters.push(new fabric.Image.filters.Blur({ blur }));
+    }
 
-    canvas.loadFromJSON(snapshot, () => {
-      const img = canvas.getObjects().find((obj) => obj.type === "image");
-      imageRef.current = img || null;
-      canvas.renderAll();
-      syncStateFromCanvas();
-    });
+    image.filters = filters;
+    image.applyFilters();
+    canvas.requestRenderAll();
+    record(canvas);
+  }, [blur, brightness, contrast, record]);
 
-    setHistoryState((prev) => ({ ...prev, index: newIndex }));
-  };
-
-  const handleRedo = () => {
+  useEffect(() => {
+    if (rotationSyncGuardRef.current) return;
     const canvas = fabricCanvasRef.current;
-    if (!canvas || historyState.index >= historyState.stack.length - 1) return;
+    const image = imageRef.current;
+    if (!canvas || !image) return;
 
-    const newIndex = historyState.index + 1;
-    const snapshot = historyState.stack[newIndex];
+    image.rotate(rotation);
+    image.setCoords();
+    canvas.requestRenderAll();
+    record(canvas);
+  }, [record, rotation]);
 
-    canvas.loadFromJSON(snapshot, () => {
-      const img = canvas.getObjects().find((obj) => obj.type === "image");
-      imageRef.current = img || null;
-      canvas.renderAll();
-      syncStateFromCanvas();
-    });
-
-    setHistoryState((prev) => ({ ...prev, index: newIndex }));
-  };
-
-  // Upload image
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
+  const handleFileChange = useCallback((event) => {
+    const file = event.target.files?.[0];
     if (!file) return;
 
     const canvas = fabricCanvasRef.current;
     if (!canvas) return;
 
     const reader = new FileReader();
-
-    reader.onload = (event) => {
+    reader.onload = (loadEvent) => {
       const imgElement = new Image();
-
       imgElement.onload = () => {
-        const FabricImageClass = fabric.FabricImage || fabric.Image;
-        const img = new FabricImageClass(imgElement);
+        const FabricImage = fabric.Image;
+        const fabricImage = new FabricImage(imgElement, {
+          selectable: true,
+          evented: true,
+        });
 
-        originalImageDataRef.current = {
-          element: imgElement,
-          width: imgElement.width,
-          height: imgElement.height,
-        };
-
-        const canvasWidth = 900;
-        const canvasHeight = 500;
-        const imgRatio = imgElement.width / imgElement.height;
-        const canvasRatio = canvasWidth / canvasHeight;
+        const availableWidth = canvas.getWidth();
+        const availableHeight = canvas.getHeight();
+        const imageRatio = imgElement.width / imgElement.height;
+        const canvasRatio = availableWidth / availableHeight;
 
         let scale = 1;
-        if (imgRatio > canvasRatio) {
-          scale = canvasWidth / imgElement.width;
+        if (imageRatio > canvasRatio) {
+          scale = availableWidth / imgElement.width;
         } else {
-          scale = canvasHeight / imgElement.height;
+          scale = availableHeight / imgElement.height;
         }
-
         if (scale > 1) scale = 1;
 
-        const scaledWidth = imgElement.width * scale;
-        const scaledHeight = imgElement.height * scale;
-
-        img.set({
-          left: (canvasWidth - scaledWidth) / 2,
-          top: (canvasHeight - scaledHeight) / 2,
+        fabricImage.set({
           scaleX: scale,
           scaleY: scale,
-          selectable: false,
-          evented: false,
+          left: (availableWidth - imgElement.width * scale) / 2,
+          top: (availableHeight - imgElement.height * scale) / 2,
         });
 
         canvas.clear();
-        canvas.add(img);
-        canvas.renderAll();
+        canvas.add(fabricImage);
+        canvas.setActiveObject(fabricImage);
+        canvas.requestRenderAll();
 
-        imageRef.current = img;
-        cropRectRef.current = null;
-        setIsCropping(false);
+        imageRef.current = fabricImage;
+        frameRef.current = null;
+        setIsFrameActive(false);
         setHasImage(true);
-
-        setBrightness(0);
-        setContrast(0);
-        setBlur(0);
-        setStylize(false);
-        setRotation(0);
-
-        setHistoryState({ stack: [], index: -1 });
-        setTimeout(() => saveHistory(), 50);
+        updateSelectionInfo(fabricImage);
+        syncControlsFromImage(fabricImage);
+        reset();
+        record(canvas);
       };
-
-      imgElement.src = event.target.result;
+      imgElement.src = loadEvent.target.result;
     };
-
     reader.readAsDataURL(file);
-  };
+  }, [record, reset, syncControlsFromImage, updateSelectionInfo]);
 
-  // Apply filters
-  const applyFilters = () => {
-    const img = imageRef.current;
+  const handleToggleFrame = useCallback(() => {
     const canvas = fabricCanvasRef.current;
-    if (!img || !canvas) return;
+    if (!canvas || !hasImage) return;
 
-    const Filters = fabric.Image?.filters || fabric.filters;
-    const filters = [];
+    const existingFrame = frameRef.current;
+    if (existingFrame) {
+      canvas.remove(existingFrame);
+      frameRef.current = null;
+      setIsFrameActive(false);
+      canvas.requestRenderAll();
+      return;
+    }
 
-    if (brightness !== 0) filters.push(new Filters.Brightness({ brightness }));
-    if (contrast !== 0) filters.push(new Filters.Contrast({ contrast }));
-    if (blur > 0) filters.push(new Filters.Blur({ blur }));
-    if (stylize) filters.push(new Filters.Sepia());
+    const frameWidth = canvas.getWidth() * 0.6;
+    const frameHeight = canvas.getHeight() * 0.6;
 
-    img.filters = filters;
-    img.applyFilters();
-    canvas.renderAll();
-  };
-
-  useEffect(() => {
-    if (!imageRef.current) return;
-    applyFilters();
-    const timer = setTimeout(() => saveHistory(), 300);
-    return () => clearTimeout(timer);
-  }, [brightness, contrast, blur, stylize]);
-
-  useEffect(() => {
-    const img = imageRef.current;
-    const canvas = fabricCanvasRef.current;
-    if (!img || !canvas) return;
-
-    img.rotate(rotation);
-    canvas.renderAll();
-
-    const timer = setTimeout(() => saveHistory(), 300);
-    return () => clearTimeout(timer);
-  }, [rotation]);
-
-  // Crop functions
-  const enterCropMode = () => {
-    const canvas = fabricCanvasRef.current;
-    const img = imageRef.current;
-    if (!canvas || !img) return;
-
-    if (cropRectRef.current) canvas.remove(cropRectRef.current);
-
-    const imgBounds = img.getBoundingRect();
-    const cropWidth = imgBounds.width * 0.7;
-    const cropHeight = imgBounds.height * 0.7;
-
-    const cropRect = new fabric.Rect({
-      left: imgBounds.left + (imgBounds.width - cropWidth) / 2,
-      top: imgBounds.top + (imgBounds.height - cropHeight) / 2,
-      width: cropWidth,
-      height: cropHeight,
-      fill: "rgba(255,255,255,0.1)",
-      stroke: "#ec4899",
-      strokeWidth: 3,
-      strokeDashArray: [10, 5],
-      cornerStyle: "circle",
-      cornerColor: "#f97316",
-      cornerSize: 12,
-      transparentCorners: false,
-      borderColor: "#06b6d4",
+    const frame = new fabric.Rect({
+      name: "crop-frame",
+      width: frameWidth,
+      height: frameHeight,
+      left: (canvas.getWidth() - frameWidth) / 2,
+      top: (canvas.getHeight() - frameHeight) / 2,
+      fill: "rgba(14, 165, 233, 0.12)",
+      stroke: "#38bdf8",
+      strokeWidth: 2,
+      strokeDashArray: [10, 6],
+      selectable: true,
+      evented: true,
       hasRotatingPoint: false,
       lockRotation: true,
+      cornerColor: "#f472b6",
+      cornerStrokeColor: "#f472b6",
+      transparentCorners: false,
+      originX: "left",
+      originY: "top",
     });
 
-    cropRectRef.current = cropRect;
-    canvas.add(cropRect);
-    canvas.setActiveObject(cropRect);
-    canvas.renderAll();
-    setIsCropping(true);
-  };
+    frameRef.current = frame;
+    canvas.add(frame);
+    canvas.setActiveObject(frame);
+    canvas.requestRenderAll();
+    setIsFrameActive(true);
+  }, [hasImage]);
 
-  const applyCrop = () => {
+  const handleApplyCrop = useCallback(() => {
     const canvas = fabricCanvasRef.current;
-    const img = imageRef.current;
-    const cropRect = cropRectRef.current;
-    if (!canvas || !img || !cropRect) return;
+    const frame = frameRef.current;
+    if (!canvas || !frame) return;
 
-    const imgBounds = img.getBoundingRect();
-    const rectBounds = cropRect.getBoundingRect();
-
-    const cropX = (rectBounds.left - imgBounds.left) / img.scaleX;
-    const cropY = (rectBounds.top - imgBounds.top) / img.scaleY;
-    const cropWidth = rectBounds.width / img.scaleX;
-    const cropHeight = rectBounds.height / img.scaleY;
-
-    const FabricImageClass = fabric.FabricImage || fabric.Image;
-    const croppedImg = new FabricImageClass(img.getElement(), {
-      left: canvas.width / 2,
-      top: canvas.height / 2,
-      originX: "center",
-      originY: "center",
-      cropX: cropX + (img.cropX || 0),
-      cropY: cropY + (img.cropY || 0),
-      width: cropWidth,
-      height: cropHeight,
-      selectable: false,
-      evented: false,
+    const bounds = frame.getBoundingRect(true);
+    const dataUrl = canvas.toDataURL({
+      format: "png",
+      left: bounds.left,
+      top: bounds.top,
+      width: bounds.width,
+      height: bounds.height,
+      multiplier: 1,
+      enableRetinaScaling: true,
     });
 
-    croppedImg.filters = img.filters ? [...img.filters] : [];
-    croppedImg.angle = img.angle || 0;
+    fabric.Image.fromURL(dataUrl, (croppedImage) => {
+      canvas.clear();
 
-    const scale = Math.min(canvas.width / cropWidth, canvas.height / cropHeight, 1);
-    croppedImg.scaleX = scale;
-    croppedImg.scaleY = scale;
+      const availableWidth = canvas.getWidth();
+      const availableHeight = canvas.getHeight();
+      const imgWidth = croppedImage.width;
+      const imgHeight = croppedImage.height;
+      const ratio = imgWidth / imgHeight;
+      const canvasRatio = availableWidth / availableHeight;
 
-    canvas.clear();
-    canvas.add(croppedImg);
-    canvas.renderAll();
+      let scale = 1;
+      if (ratio > canvasRatio) {
+        scale = availableWidth / imgWidth;
+      } else {
+        scale = availableHeight / imgHeight;
+      }
+      if (scale > 1) scale = 1;
 
-    imageRef.current = croppedImg;
-    cropRectRef.current = null;
-    setIsCropping(false);
+      croppedImage.set({
+        left: (availableWidth - imgWidth * scale) / 2,
+        top: (availableHeight - imgHeight * scale) / 2,
+        scaleX: scale,
+        scaleY: scale,
+        selectable: true,
+        evented: true,
+      });
 
-    saveHistory();
-  };
+      canvas.add(croppedImage);
+      canvas.setActiveObject(croppedImage);
+      canvas.requestRenderAll();
 
-  const cancelCrop = () => {
+      imageRef.current = croppedImage;
+      frameRef.current = null;
+      setIsFrameActive(false);
+      syncControlsFromImage(croppedImage);
+      record(canvas);
+    });
+  }, [record, syncControlsFromImage]);
+
+  const handleResetAdjustments = useCallback(() => {
+    setBrightness(0);
+    setContrast(0);
+    setBlur(0);
+    setRotation(0);
+  }, []);
+
+  const handleUndo = useCallback(() => {
     const canvas = fabricCanvasRef.current;
-    const cropRect = cropRectRef.current;
-    if (!canvas || !cropRect) return;
+    if (!canvas) return;
+    undo(canvas, syncCanvasState);
+  }, [syncCanvasState, undo]);
 
-    canvas.remove(cropRect);
-    cropRectRef.current = null;
-    setIsCropping(false);
-    canvas.renderAll();
-  };
+  const handleRedo = useCallback(() => {
+    const canvas = fabricCanvasRef.current;
+    if (!canvas) return;
+    redo(canvas, syncCanvasState);
+  }, [redo, syncCanvasState]);
 
-  const canUndo = historyState.index > 0;
-  const canRedo =
-    historyState.index >= 0 && historyState.index < historyState.stack.length - 1;
+  const handleExport = useCallback(() => {
+    const canvas = fabricCanvasRef.current;
+    if (!canvas || !hasImage) return;
+
+    const frame = frameRef.current;
+    let exportUrl;
+
+    if (frame) {
+      const bounds = frame.getBoundingRect(true);
+      exportUrl = canvas.toDataURL({
+        format: "png",
+        left: bounds.left,
+        top: bounds.top,
+        width: bounds.width,
+        height: bounds.height,
+        multiplier: 2,
+      });
+    } else {
+      exportUrl = canvas.toDataURL({ format: "png", multiplier: 2 });
+    }
+
+    const link = document.createElement("a");
+    link.download = `vibecanvas-${Date.now()}.png`;
+    link.href = exportUrl;
+    link.click();
+  }, [hasImage]);
+
+  const handleWidthChange = useCallback((value) => {
+    if (Number.isNaN(value) || value <= 0) return;
+    setCanvasWidth(Math.min(Math.max(value, 200), 2000));
+  }, []);
+
+  const handleHeightChange = useCallback((value) => {
+    if (Number.isNaN(value) || value <= 0) return;
+    setCanvasHeight(Math.min(Math.max(value, 200), 2000));
+  }, []);
 
   return (
     <div className="app-root">
-      <header className="app-header">
-        <h1>VibeCanvas Photo Editor</h1>
-        <p>React + Fabric.js browser editor with crop, filters, and undo/redo.</p>
-      </header>
+      <Header />
 
       <main className="editor-layout">
-        <section className="controls-panel">
-          <div className="panel-section">
-            <label className="file-input-label control-button">
-              <span>📥 Upload Image</span>
-              <input type="file" accept="image/*" onChange={handleFileChange} />
-            </label>
+        <LeftSidebar
+          onFileChange={handleFileChange}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          hasImage={hasImage}
+          brightness={brightness}
+          contrast={contrast}
+          blur={blur}
+          rotation={rotation}
+          onBrightnessChange={setBrightness}
+          onContrastChange={setContrast}
+          onBlurChange={setBlur}
+          onRotationChange={setRotation}
+          onToggleFrame={handleToggleFrame}
+          isFrameActive={isFrameActive}
+          onApplyCrop={handleApplyCrop}
+          onResetAdjustments={handleResetAdjustments}
+        />
 
-            <div className="button-row">
-              <button
-                className="control-button secondary"
-                onClick={enterCropMode}
-                disabled={!hasImage || isCropping}
-              >
-                ✂️ Crop
-              </button>
-              <button
-                className="control-button"
-                onClick={applyCrop}
-                disabled={!isCropping}
-              >
-                ✅ Apply
-              </button>
-              <button
-                className="control-button danger"
-                onClick={cancelCrop}
-                disabled={!isCropping}
-              >
-                ❌ Cancel
-              </button>
-            </div>
-
-            <div className="button-row">
-              <button
-                className="control-button"
-                onClick={handleUndo}
-                disabled={!canUndo}
-              >
-                ⬅️ Undo
-              </button>
-              <button
-                className="control-button"
-                onClick={handleRedo}
-                disabled={!canRedo}
-              >
-                ➡️ Redo
-              </button>
-            </div>
-          </div>
-
-          <div className="panel-section sliders">
-            <div className="slider-group">
-              <div className="slider-label">
-                <span>Rotation</span>
-                <span className="slider-value">{rotation}°</span>
-              </div>
-              <input
-                type="range"
-                min="-180"
-                max="180"
-                value={rotation}
-                onChange={(e) => setRotation(parseInt(e.target.value, 10))}
-                disabled={!hasImage}
-              />
-            </div>
-
-            <div className="slider-group">
-              <div className="slider-label">
-                <span>Brightness</span>
-                <span className="slider-value">{brightness.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="-0.5"
-                max="0.5"
-                step="0.01"
-                value={brightness}
-                onChange={(e) => setBrightness(parseFloat(e.target.value))}
-                disabled={!hasImage}
-              />
-            </div>
-
-            <div className="slider-group">
-              <div className="slider-label">
-                <span>Contrast</span>
-                <span className="slider-value">{contrast.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="-0.5"
-                max="0.5"
-                step="0.01"
-                value={contrast}
-                onChange={(e) => setContrast(parseFloat(e.target.value))}
-                disabled={!hasImage}
-              />
-            </div>
-
-            <div className="slider-group">
-              <div className="slider-label">
-                <span>Blur</span>
-                <span className="slider-value">{blur.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="0.5"
-                step="0.01"
-                value={blur}
-                onChange={(e) => setBlur(parseFloat(e.target.value))}
-                disabled={!hasImage}
-              />
-            </div>
-
-            <button
-              className={
-                "control-button full-width" + (stylize ? " active" : "")
-              }
-              onClick={() => setStylize(!stylize)}
-              disabled={!hasImage}
-            >
-              🎨 Stylize (Sepia {stylize ? "On" : "Off"})
-            </button>
-          </div>
-        </section>
-
-        <section className="canvas-panel">
+        <section className="canvas-panel glass-card">
           <div className="canvas-container">
             <canvas ref={canvasRef} />
           </div>
         </section>
+
+        <Settings
+          width={canvasWidth}
+          height={canvasHeight}
+          onWidthChange={handleWidthChange}
+          onHeightChange={handleHeightChange}
+          selectionInfo={selectionInfo}
+          onExport={handleExport}
+          hasImage={hasImage}
+        />
       </main>
 
-      <footer className="app-footer">
-        <span>Built with using React, Fabric.js & Canvas.</span>
-      </footer>
+      <Footer />
     </div>
   );
 }
