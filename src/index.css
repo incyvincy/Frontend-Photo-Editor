@@ -1,7 +1,11 @@
+/* ---------- Base ---------- */
+
 :root {
+  color-scheme: dark;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
     sans-serif;
-  color-scheme: dark;
+  background: radial-gradient(circle at top, #020617 0, #020617 35%, #000 90%);
+  color: #e5e7eb;
 }
 
 *,
@@ -12,147 +16,170 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
-  background: radial-gradient(circle at top left, #45596e, #0e1f68 50%, #d2cfcf);
-  color: #f9fafb;
 }
 
 #root {
   min-height: 100vh;
 }
 
-/* === App Layout === */
 .app-root {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding: 1.5rem;
-  gap: 1rem;
 }
 
+/* ---------- Header & Footer ---------- */
+
 .app-header {
-  text-align: center;
-  margin-bottom: 0.5rem;
+  padding: 1rem 2rem 0.75rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.35);
+  backdrop-filter: blur(18px);
+  background:
+    radial-gradient(circle at 0% 0%, rgba(59, 130, 246, 0.35), transparent 60%),
+    radial-gradient(circle at 100% 0%, rgba(251, 113, 133, 0.4), transparent 60%),
+    linear-gradient(to right, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.85));
 }
 
 .app-header h1 {
   margin: 0;
-  font-size: 1.9rem;
-  letter-spacing: 0.04em;
+  font-size: 1.5rem;
+  letter-spacing: 0.06em;
 }
 
 .app-header p {
-  margin-top: 0.35rem;
-  font-size: 0.95rem;
-  opacity: 0.8;
+  margin: 0.2rem 0 0;
+  font-size: 0.86rem;
+  color: #9ca3af;
 }
+
+.app-footer {
+  padding: 0.6rem 2rem;
+  font-size: 0.8rem;
+  color: #9ca3af;
+  border-top: 1px solid rgba(37, 99, 235, 0.6);
+  background: linear-gradient(
+    to right,
+    rgba(15, 23, 42, 0.97),
+    rgba(15, 23, 42, 0.9)
+  );
+}
+
+/* ---------- Main Layout ---------- */
 
 .editor-layout {
   flex: 1;
-  display: flex;
-  gap: 1.5rem;
-  align-items: stretch;
-  flex-wrap: wrap;
+  padding: 1.2rem 2rem 1.6rem;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 240px; /* LEFT / CENTER / RIGHT */
+  gap: 1.2rem;
 }
 
-/* === Left: Controls Panel === */
-.controls-panel {
-  width: 320px;
-  max-width: 100%;
-  background: rgba(15, 23, 42, 0.95);
-  border-radius: 1.5rem;
-  padding: 1rem 1.1rem;
-  box-shadow: 0 18px 35px rgba(15, 23, 42, 0.85);
+/* ---------- Panels ---------- */
+
+.controls-panel,
+.canvas-panel {
+  border-radius: 1.1rem;
+  background:
+    radial-gradient(circle at top left, #0b1120, #020617 65%),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.85), #020617);
+  border: 1px solid rgba(30, 64, 175, 0.85);
+  box-shadow:
+    0 22px 50px rgba(15, 23, 42, 0.95),
+    0 0 0 1px rgba(15, 23, 42, 0.8);
+  padding: 1rem;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+}
+
+.controls-panel {
+  max-height: 100%;
 }
 
 .panel-section {
-  border-radius: 1.25rem;
-  padding: 0.75rem 0.7rem;
-  background: linear-gradient(
-    145deg,
-    rgba(30, 64, 175, 0.35),
-    rgba(190, 24, 93, 0.25)
-  );
-  backdrop-filter: blur(18px);
+  margin-bottom: 0.9rem;
 }
 
-.button-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
+.panel-section:last-of-type {
+  margin-bottom: 0;
 }
 
-/* === Buttons === */
+/* ---------- Buttons ---------- */
+
 .control-button {
-  border: none;
-  padding: 0.6rem 1rem;
-  border-radius: 999px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  background: linear-gradient(135deg, #f97316, #ec4899, #6366f1);
-  background-size: 220% 220%;
-  color: #ffffff;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(148, 163, 184, 0.9);
+  background:
+    radial-gradient(circle at top left, #1f2937, #020617 70%),
+    linear-gradient(to bottom, #020617, #020617);
+  padding: 0.38rem 0.8rem;
+  font-size: 0.8rem;
+  color: #f9fafb;
   cursor: pointer;
-  box-shadow: 0 10px 25px rgba(59, 130, 246, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
   transition:
-    transform 0.16s ease,
-    box-shadow 0.16s ease,
-    filter 0.16s ease,
-    background-position 0.3s ease;
+    background 0.18s ease,
+    transform 0.12s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease,
+    opacity 0.12s ease;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.9);
+}
+
+.control-button.icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 1rem;
 }
 
 .control-button:hover:not(:disabled) {
-  transform: translateY(-1px) scale(1.03);
-  filter: brightness(1.12);
-  background-position: 100% 0%;
-  box-shadow: 0 14px 30px rgba(236, 72, 153, 0.8);
+  transform: translateY(-1px) translateZ(0);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.98);
+  border-color: rgba(96, 165, 250, 0.95);
 }
 
 .control-button:active:not(:disabled) {
-  transform: translateY(0) scale(0.98);
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.9);
+  transform: translateY(0);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.9);
 }
 
 .control-button:disabled {
   opacity: 0.4;
-  cursor: not-allowed;
+  cursor: default;
   box-shadow: none;
-  transform: none;
-  filter: none;
 }
 
 .control-button.secondary {
-  background: linear-gradient(135deg, #22c55e, #14b8a6, #0ea5e9);
-  box-shadow: 0 8px 20px rgba(16, 185, 129, 0.7);
+  border-color: rgba(96, 165, 250, 0.9);
 }
 
 .control-button.danger {
-  background: linear-gradient(135deg, #f97373, #ef4444, #b91c1c);
-  box-shadow: 0 8px 20px rgba(239, 68, 68, 0.7);
+  border-color: rgba(248, 113, 113, 0.95);
+  color: #fecaca;
 }
 
 .control-button.full-width {
   width: 100%;
-  margin-top: 0.8rem;
-  text-align: center;
+  justify-content: center;
 }
 
 .control-button.active {
-  filter: brightness(1.15);
-  box-shadow: 0 14px 32px rgba(244, 114, 182, 0.9);
+  border-color: #22c55e;
+  box-shadow: 0 16px 38px rgba(22, 163, 74, 0.6);
 }
 
-/* === File Input === */
+.control-button.export {
+  background: linear-gradient(120deg, #2563eb, #f97316);
+  border-color: transparent;
+}
+
+/* ---------- File input ---------- */
+
 .file-input-label {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
   position: relative;
   overflow: hidden;
 }
@@ -164,87 +191,93 @@ body {
   cursor: pointer;
 }
 
-/* === Sliders === */
-.sliders {
-  margin-top: 0.5rem;
+/* ---------- Button rows ---------- */
+
+.button-row {
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.55rem;
+  margin-top: 0.6rem;
+}
+
+/* ---------- Sliders ---------- */
+
+.sliders {
+  border-top: 1px dashed rgba(148, 163, 184, 0.4);
+  padding-top: 0.7rem;
 }
 
 .slider-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+  margin-bottom: 0.7rem;
 }
 
 .slider-label {
   display: flex;
   justify-content: space-between;
-  font-size: 0.8rem;
-  opacity: 0.9;
+  font-size: 0.78rem;
+  color: #e5e7eb;
+  margin-bottom: 0.25rem;
 }
 
 .slider-value {
+  color: #93c5fd;
   font-variant-numeric: tabular-nums;
 }
 
 input[type="range"] {
   width: 100%;
-  accent-color: #ec4899;
 }
 
-/* === Right: Canvas Panel === */
-.canvas-panel {
-  flex: 1;
-  min-width: 260px;
-  display: flex;
-  align-items: stretch;
-}
+/* ---------- Canvas ---------- */
 
 .canvas-container {
   flex: 1;
-  position: relative;
-  background: #020617;
-  border-radius: 1rem;
-  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 420px;
-}
-
-/* === Fix for Fabric.js double canvas === */
-.canvas-container .upper-canvas {
-  background: transparent !important;
-}
-
-.canvas-container .lower-canvas {
-  background: #020617 !important;
+  padding: 0.9rem;
+  background:
+    radial-gradient(circle at top, #020617, #020617 45%, #000 100%);
+  border-radius: 1rem;
+  border: 1px solid rgba(37, 99, 235, 0.85);
+  box-shadow:
+    0 24px 60px rgba(15, 23, 42, 1),
+    0 0 0 1px rgba(15, 23, 42, 0.9);
 }
 
 .canvas-container canvas {
-  display: block;
-  border-radius: 1rem;
   max-width: 100%;
-  height: auto;
+  max-height: 100%;
+  border-radius: 0.9rem;
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.45);
 }
 
-/* === Footer === */
-.app-footer {
-  margin-top: 0.5rem;
-  font-size: 0.78rem;
-  text-align: center;
-  opacity: 0.65;
+/* ---------- Right panel helper text ---------- */
+
+.settings-row {
+  margin-bottom: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
-/* === Responsive === */
-@media (max-width: 900px) {
+.settings-label {
+  font-size: 0.8rem;
+  color: #e5e7eb;
+}
+
+.settings-input {
+  padding: 0.35rem 0.5rem;
+  font-size: 0.8rem;
+  border-radius: 0.55rem;
+  border: 1px solid rgba(148, 163, 184, 0.7);
+  background: #020617;
+  color: #e5e7eb;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1024px) {
   .editor-layout {
-    flex-direction: column;
-  }
-
-  .controls-panel {
-    width: 100%;
+    grid-template-columns: 1fr;
   }
 }
